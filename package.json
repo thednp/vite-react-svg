@@ -1,6 +1,6 @@
 {
   "name": "vite-react-svg",
-  "version": "0.0.13",
+  "version": "0.1.0",
   "description": "Vite plugin to transform SVGs into React components",
   "author": "thednp",
   "license": "MIT",
@@ -34,13 +34,15 @@
     "src/global.d.ts",
     "src/types.d.ts",
     "README.md",
+    "AGENTS.md",
+    "llms.txt",
     "LICENSE"
   ],
   "scripts": {
     "dev": "vite serve demo --config vite.config.ts",
     "bench": "node --experimental-transform-types demo/benchmark.ts",
-    "test": "vitest --config vitest.config.ts",
-    "test-ui": "vitest --config vitest.config.ts --ui=true",
+    "test": "vitest --run",
+    "test:watch": "vitest",
     "prepublishOnly": "pnpm update --latest && pnpm lint && pnpm format",
     "format": "deno fmt src/*.mjs src/*.ts demo/*.tsx demo/*.ts",
     "lint": "pnpm lint:ts",
@@ -49,27 +51,27 @@
     "check:ts": "tsc -noEmit"
   },
   "dependencies": {
-    "@rollup/pluginutils": "^5.3.0",
-    "@thednp/domparser": "^0.1.9",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4"
+    "@rollup/pluginutils": "^5.4.0",
+    "@thednp/domparser": "^0.2.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "vite": "^5.0.0 || ^6.0.0"
+    "vite": "^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0"
   },
   "devDependencies": {
-    "@types/node": "^25.5.0",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.1",
-    "@vitest/browser": "^4.1.2",
-    "@vitest/coverage-istanbul": "^4.1.2",
-    "@vitest/ui": "^4.1.2",
-    "typescript": "^6.0.2",
-    "vite": "^8.0.3",
-    "vite-plugin-svgr": "~5.0.0",
-    "vitest": "^4.1.2"
+    "@types/node": "^25.9.7",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "@vitest/browser": "^5.0.1",
+    "@vitest/coverage-istanbul": "^5.0.1",
+    "@vitest/ui": "^5.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0",
+    "vite-plugin-svgr": "~5.2.0",
+    "vitest": "^5.0.1"
   },
-  "packageManager": "pnpm@10.33.0"
+  "packageManager": "pnpm@12.4.2"
 }

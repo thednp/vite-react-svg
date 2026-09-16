@@ -13,7 +13,31 @@ import { Parser } from "@thednp/domparser/parser";
  * @type {typeof import('./types').quoteText}
  */
 export const quoteText = (key) =>
-  /^[a-zA-Z_][a-zA-Z_0-9]+$/.test(key) ? key : `"${key}"`;
+  /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `"${key}"`;
+
+/**
+ * Converts an inline style string to a React style object literal string.
+ * @param {string} style
+ * @returns {string}
+ */
+export const styleToObject = (style) => {
+  if (!style || typeof style !== "string") return "{}";
+  const entries = style.split(";")
+    .map((decl) => decl.trim())
+    .filter(Boolean)
+    .map((decl) => {
+      const colon = decl.indexOf(":");
+      if (colon === -1) return null;
+      const prop = decl.slice(0, colon).trim();
+      const value = decl.slice(colon + 1).trim();
+      if (!prop || !value) return null;
+      const reactProp = prop.startsWith("--") ? prop : camelCase(prop);
+      // JSON.stringify safely quotes and escapes the value
+      return `${quoteText(reactProp)}: ${JSON.stringify(value)}`;
+    })
+    .filter(Boolean);
+  return `{${entries.join(", ")}}`;
+};
 
 /**
  * Transform a string to camel case.
@@ -75,15 +99,15 @@ const DomToReact = (input, depth = 0) => {
   const spaces = "  ".repeat(depth); // Calculate spaces based on depth
   let output = isText ? "" : (spaces + `createElement("${tagName}", `);
 
-  const attributesHTML =
-    (attributeEntries.length
-      ? attributeEntries.map(([key, value]) =>
-        `${quoteText(reactAttr(key))}: ${reactValue(value)}`
-      )
-        .join(", ")
-      : "")
-      // don't add props to children
-      .concat(depth === 0 ? ", ...props" : "");
+  const attrParts = attributeEntries.map(([key, value]) => {
+    const name = reactAttr(key);
+    if (name === "style") {
+      return `${quoteText(name)}: ${styleToObject(String(value))}`;
+    }
+    return `${quoteText(name)}: ${reactValue(value)}`;
+  });
+  if (depth === 0) attrParts.push("...props");
+  const attributesHTML = attrParts.join(", ");
   output += !isText ? `{${attributesHTML}}` : "";
   output += !isText && children?.length ? "," : "";
 

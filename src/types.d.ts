@@ -67,3 +67,8 @@ export const htmlToDOM: (
  * otherwise returns the original key.
  */
 export const quoteText: (key: string) => string;
+
+/**
+ * Converts an inline style string to a React style object literal string.
+ */
+export const styleToObject: (style: string) => string;

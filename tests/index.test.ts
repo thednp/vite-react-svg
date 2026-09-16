@@ -7,7 +7,7 @@ import { mockPlugin7Context, mockPlugin8Context } from "./fixtures/mock"
 // import plugin
 import svgReact from "../src/index.mjs";
 
-import { htmlToReact } from "../src/htmlToReact.mjs";
+import { htmlToReact, quoteText, styleToObject, reactAttr } from "../src/htmlToReact.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -164,5 +164,94 @@ describe("vite-react-svg", () => {
     };
     const plugin = svgReact(options);
     expect(plugin).toBeDefined();
+  });
+
+  // ——— React 19 / style & edge-case regressions ———
+
+  it("should convert style string to React object (root)", () => {
+    const { code } = htmlToReact('<svg style="color: red; background-color: blue"></svg>');
+    expect(code).toContain('style: {color: "red", backgroundColor: "blue"}');
+    expect(code).not.toContain('style: "color: red');
+    // syntax valid
+    expect(() => new Function("createElement", "props", `return ${code}`)).not.toThrow();
+  });
+
+  it("should convert style string on children and preserve props spread", () => {
+    const { code } = htmlToReact('<svg viewBox="0 0 24 24" style="color: red;"><rect style="fill: red; stroke-width: 2" /></svg>');
+    expect(code).toContain('style: {color: "red"}');
+    expect(code).toContain('style: {fill: "red", strokeWidth: "2"}');
+    expect(code).toContain("...props");
+    // child must not get ...props
+    const childSpreadCount = (code.match(/\.\.\.props/g) || []).length;
+    expect(childSpreadCount).toBe(1);
+  });
+
+  it("should handle CSS variables and empty/malformed style", () => {
+    expect(styleToObject("--my-var: 10px; color: red")).toBe('{"--my-var": "10px", color: "red"}');
+    expect(styleToObject("")).toBe("{}");
+    expect(styleToObject("  ")).toBe("{}");
+    expect(styleToObject("color; ; background: blue")).toBe('{background: "blue"}');
+    expect(styleToObject("color:; :red")).toBe("{}");
+    // value containing colon (url)
+    expect(htmlToReact('<svg style="background: url(https://example.com/a:b)"></svg>').code)
+      .toContain('background: "url(https://example.com/a:b)"');
+  });
+
+  it("should handle empty SVG without leading comma", () => {
+    const { code } = htmlToReact("<svg></svg>");
+    expect(code).toBe('createElement("svg", {...props})');
+    expect(code).not.toContain("{,");
+    expect(() => new Function("createElement", "props", `return ${code}`)).not.toThrow();
+  });
+
+  it("should handle minimal SVG with viewBox and no leading comma", () => {
+    const { code } = htmlToReact('<svg viewBox="0 0 24 24"></svg>');
+    expect(code).toBe('createElement("svg", {viewBox: "0 0 24 24", ...props})');
+  });
+
+  it("should not quote single-char attributes and allow $", () => {
+    expect(quoteText("r")).toBe("r");
+    expect(quoteText("d")).toBe("d");
+    expect(quoteText("x")).toBe("x");
+    expect(quoteText("rx")).toBe("rx");
+    expect(quoteText("$value")).toBe("$value");
+    expect(quoteText("viewBox")).toBe("viewBox");
+    expect(quoteText("data-value")).toBe('"data-value"');
+    expect(quoteText("aria-hidden")).toBe('"aria-hidden"');
+
+    // check via htmlToReact that single-char appears unquoted
+    const { code } = htmlToReact('<svg><circle r="2" cx="0" d="M0 0" /></svg>');
+    expect(code).toContain('r: "2"');
+    expect(code).not.toContain('"r": "2"');
+    expect(code).toContain('d: "M0 0"');
+  });
+
+  it("should preserve data-*/aria-* via reactAttr and handle hyphenated", () => {
+    expect(reactAttr("data-value")).toBe("data-value");
+    expect(reactAttr("aria-hidden")).toBe("aria-hidden");
+    expect(reactAttr("stroke-width")).toBe("strokeWidth");
+    expect(reactAttr("clip-path")).toBe("clipPath");
+    expect(reactAttr("class")).toBe("className");
+    expect(reactAttr("for")).toBe("htmlFor");
+  });
+
+  it("should render style objects with React 19 SSR without throwing", async () => {
+    const React = (await import("react")).default;
+    const { renderToString } = await import("react-dom/server");
+    const { code } = htmlToReact('<svg style="color: red; background-color: blue"><rect style="fill: red" /></svg>');
+    const el = new Function("createElement", "props", `return ${code}`)(React.createElement, {});
+    expect(el.props.style).toEqual({ color: "red", backgroundColor: "blue" });
+    const html = renderToString(el);
+    expect(html).toContain('style="color:red;background-color:blue"');
+  });
+
+  it("should render empty SVG with props spread via plugin load", async () => {
+    const { htmlToReact: h2r } = await import("../src/htmlToReact.mjs");
+    const vite = await import("vite");
+    const code = h2r("<svg></svg>").code;
+    const comp = `import { createElement } from "react"; export default function SVGComponent(props = {}) { return ${code}; }`;
+    const res = await vite.transformWithOxc(comp, "empty.svg?react", { lang: "jsx", sourcemap: true });
+    expect(res.code).toBeDefined();
+    expect(res.code).toContain("createElement");
   });
 });
