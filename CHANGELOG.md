@@ -5,8 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
 ## [0.1.0] - 2026-09-16
 
 ### Added
@@ -23,12 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TypeScript** `tsconfig.json:6` — removed deprecated `baseUrl` (TS 7.0 `TS5102`), `pnpm check:ts` now passes.
 - **Types** `src/types.d.ts:72` — exported `styleToObject` signature.
 - **Docs** `llms.txt` / `AGENTS.md` — updated for new helper.
+- **Docs accuracy** `AGENTS.md` / `llms.txt` — corrected after review: accurate `pnpm test` (`vitest --run`) / `pnpm test:watch` commands, `vite ^5 || ^6 || ^7 || ^8` peer range, current `src/htmlToReact.mjs` line refs, and `styleToObject` documented.
+- **Tests** `tests/index.test.ts` — expanded 10 → 19 tests at 100% coverage: `style` → object (root, children, CSS vars, malformed/URL values), empty/minimal SVG, single-char `quoteText`, `reactAttr` passthrough, React 19 SSR `renderToString`, and the `transformWithOxc` pipeline for empty SVG.
 
 ### Fixed
 - Compatibility with Vite 7 and older where `transformWithOxc` is unavailable.
 - **React 19 `style` crash** `src/htmlToReact.mjs:23-40` — inline `style="color: red; --my-var: 10px"` was emitted as `style: "color: red; ..."`, causing `The style prop expects a mapping, not a string` (SSR and client) on React 19. Added `styleToObject` (`src/htmlToReact.mjs:23`, `src/types.d.ts:72`) that splits on `;`/`:` , camelCases keys (preserves CSS variables `--*`), escapes with `JSON.stringify`, and emits `style: {color: "red", "--my-var": "10px"}` both on root and children.
 - **Empty-attribute syntax error** `src/htmlToReact.mjs:102-108` — `htmlToReact("<svg></svg>").code` produced `createElement("svg", {, ...props})` (leading comma). Refactored `DomToReact` to collect `attrParts` and `push("...props")` then `join(", ")`, now correctly emits `createElement("svg", {...props})` and passes `transformWithOxc`.
 - **Single-char attribute quoting** `src/htmlToReact.mjs:15` — `quoteText` regex `/^[a-zA-Z_][a-zA-Z_0-9]+$/` required 2 chars, so `r`, `d`, `x`, `y`, `r` etc. were emitted as `"r": "2"`. Fixed to `/^[a-zA-Z_$][a-zA-Z0-9_$]*$/` (spec-compliant, allows 1-char and `$`). Output size improvement, SSR unchanged.
+- **Formatting** `src/htmlToReact.mjs:104` — `deno fmt` compliance (brace block for the `style` branch); `deno fmt --check` now passes on all 8 files.
 
 ## [0.0.12] - 2026-03-28
 
