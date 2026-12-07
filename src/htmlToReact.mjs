@@ -12,8 +12,7 @@ import { Parser } from "@thednp/domparser/parser";
  * otherwise returns the original key.
  * @type {typeof import('./types').quoteText}
  */
-export const quoteText = (key) =>
-  /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `"${key}"`;
+export const quoteText = (key) => (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `"${key}"`);
 
 /**
  * Converts an inline style string to a React style object literal string.
@@ -22,7 +21,8 @@ export const quoteText = (key) =>
  */
 export const styleToObject = (style) => {
   if (!style || typeof style !== "string") return "{}";
-  const entries = style.split(";")
+  const entries = style
+    .split(";")
     .map((decl) => decl.trim())
     .filter(Boolean)
     .map((decl) => {
@@ -44,10 +44,12 @@ export const styleToObject = (style) => {
  * @param {string} input source string
  */
 export const camelCase = (input) =>
-  input?.trim().replace(
-    /(?:^\w|[A-Z]|\b\w)/g,
-    (word, index) => index === 0 ? word.toLowerCase() : word.toUpperCase(),
-  ).replace(/\s+|-/g, "");
+  input
+    ?.trim()
+    .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) =>
+      index === 0 ? word.toLowerCase() : word.toUpperCase(),
+    )
+    .replace(/\s+|-/g, "");
 
 /**
  * Returns the React equivalent of attribute name.
@@ -97,7 +99,7 @@ const DomToReact = (input, depth = 0) => {
   const firstChildIsText = children?.[0]?.nodeName === "#text";
   const attributeEntries = Object.entries(attributes || {});
   const spaces = "  ".repeat(depth); // Calculate spaces based on depth
-  let output = isText ? "" : (spaces + `createElement("${tagName}", `);
+  let output = isText ? "" : spaces + `createElement("${tagName}", `;
 
   const attrParts = attributeEntries.map(([key, value]) => {
     const name = reactAttr(key);
@@ -114,11 +116,14 @@ const DomToReact = (input, depth = 0) => {
   if (children?.length) {
     const childrenHTML = children
       // Increase depth for children
-      .map((child) =>
-        (firstChildIsText
-          ? (attributeEntries.length ? " " : "")
-          // @ts-expect-error - this is mjs
-          : ("\n" + "  ".repeat(depth + 1))) + DomToReact(child, depth + 1)
+      .map(
+        (child) =>
+          (firstChildIsText
+            ? attributeEntries.length
+              ? " "
+              : ""
+            : // @ts-expect-error - this is mjs
+              "\n" + "  ".repeat(depth + 1)) + DomToReact(child, depth + 1),
       )
       .join(",");
     output += childrenHTML;
@@ -130,9 +135,9 @@ const DomToReact = (input, depth = 0) => {
   // Adjust newline for closing bracket
   output += isText
     ? ""
-    : (children?.length && !firstChildIsText
-      ? ("\n" + "  ".repeat(depth + 1) + ")")
-      : ")");
+    : children?.length && !firstChildIsText
+      ? "\n" + "  ".repeat(depth + 1) + ")"
+      : ")";
 
   return output;
 };

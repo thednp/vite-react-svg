@@ -1,115 +1,96 @@
 # AGENTS.md
 
-> Guide for AI agents (and humans) working in `vite-react-svg`.
+Guidance for AI coding agents working in this repo. Keep changes small, typed, and covered by tests.
 
-## Project Overview
+## Project summary
 
-`vite-react-svg` is a Vite plugin that transforms `*.svg?react` imports into React components using [@thednp/domparser](https://github.com/thednp/domparser). It emits `createElement` code and delegates JSX transpilation to Vite's `transformWithOxc` (Vite >=8 / rolldown) or `transformWithEsbuild` (Vite 7 and older).
+`vite-react-svg` is a Vite plugin (ESM only) that transforms `*.svg?react` imports into React 19 components. Fast SVG parsing via `@thednp/domparser`, codegen to `createElement()` calls, then run through Vite's `transformWithOxc` as plain JS (`lang: "js"`, Vite 8+, rolldown).
 
-- **Language**: ESM JavaScript (`src/*.mjs`) + TypeScript declarations (`src/*.d.ts`)
-- **Runtime**: Vite 5/6/7/8, React 19
-- **Entry**: `src/index.mjs:39` (`export default function vitePluginSvgReact`)
-- **Transform pipeline**: `src/htmlToReact.mjs:143` (`htmlToReact`) → `src/htmlToReact.mjs:94` (`DomToReact`) → `src/index.mjs:22` (`transformSvgToReact`)
-- **Identifier**: plugin `name: "react-svg"`, `enforce: "pre"` (`src/index.mjs:52-53`)
+**React 19 only.** Generated components import `createElement` from `react`; inline `style` attributes are converted to style objects (`styleToObject`) because React 19 rejects string `style` props. Consumers must be on `react ^19` and `vite ^8`.
+
+## Repo layout
+
+- `src/index.mjs` — plugin entry (`name: "react-svg"`, `enforce: "pre"`, `load` hook). Reads the SVG file, calls `htmlToReact`, wraps in `SVGComponent`, runs `transformWithOxc`. `createFilter` comes from `vite` (runtime dependency, catalog version). Keep `include` default `["**/*.svg?react"]`.
+- `src/htmlToReact.mjs` — `htmlToDOM` / `DomToReact` / `htmlToReact` / `quoteText` / `styleToObject` / `reactAttr` / `reactValue`. Root element emits `{...attrs, ...props}`; children emit plain `{...attrs}`. `style="a: b; --v: x"` becomes `style: {a: "b", "--v": "x"}`. Do not break this — React 19 throws on string `style`.
+- `src/types.d.ts` — public types (`VitePluginSvgReactOptions`, `VitePluginReactSVG`, `htmlToReact`, `DomToReact`, …). `import "./global.d.ts"` at the top (no triple-slash reference). `src/global.d.ts` — `*.svg?react` module declaration; `width`/`height` accept `null` via `Omit<SVGProps<SVGElement>, "width" | "height"> & {… | null}`.
+- `tests/index.test.ts`, `tests/fixtures/` — vitest suite (imports from `vite-plus/test`). `vite` is mocked (`transformWithOxc` only; `transformWithEsbuild` mock removed with Vite ≤7 support).
+- `demo/` — its own workspace package (`demo/package.json`, react + react-dom + `@vitejs/plugin-react`), served by `demo/vite.config.ts` (`vp dev demo` / `pnpm dev`, port 4000). `demo/benchmark.ts` compares against `vite-plugin-svgr` (`pnpm bench`); `--readme` regenerates only the `<!-- BENCH:START/END -->` block in `README.md` (`pnpm bench:readme`).
+- `vite.config.ts` (root) — testing tooling only: `test.coverage` (istanbul, `src/*.mjs`). No `vitest.config.ts` anymore.
+- `tsconfig.json` — root project (tests + `src/types.d.ts`). `demo/tsconfig.json` — demo app, type-checked via `tsc --noEmit -p demo/tsconfig.json`.
 
 ## Commands
 
-Use `pnpm` (see `packageManager: pnpm@12.4.2` in `package.json:77`).
+Vite+ (`vp`) owns formatting, lint, types, tests and builds. pnpm remains the package manager.
 
-```bash
-pnpm dev          # vite serve demo --config vite.config.ts (port 4000)
-pnpm test         # vitest --run (auto-loads vitest.config.ts)
-pnpm test:watch   # vitest (watch mode)
-pnpm bench        # node --experimental-transform-types demo/benchmark.ts
-pnpm lint         # deno lint src/*.mjs
-pnpm fix:ts       # deno lint src/*.mjs --fix
-pnpm format       # deno fmt src/*.mjs src/*.ts demo/*.tsx demo/*.ts
-pnpm check:ts     # tsc --noEmit
-pnpm update --latest && pnpm lint && pnpm format  # prepublishOnly
+```sh
+vp install          # after pulling changes
+vp check            # fmt + lint + typecheck (use --fix to apply)
+vp test             # run the suite once
+vp test watch       # watch mode
+vp dev demo         # serve demo/ on port 4000 (demo/vite.config.ts)
+vpx demo/benchmark.ts           # benchmark vs vite-plugin-svgr (print only)
+vpx demo/benchmark.ts --readme  # benchmark + update the BENCH block in README.md
 ```
 
-- **Do not** use `npm`/`yarn` to mutate `pnpm-lock.yaml`.
-- **Do not** run `pnpm update --latest` in CI unless releasing.
+Via package.json scripts: `pnpm dev`, `pnpm bench`, `pnpm bench:readme`, `pnpm test`, `pnpm test:watch`, `pnpm format`, `pnpm lint`, `pnpm lint:types`, `pnpm lint:code`, `pnpm fix:ts`, and `pnpm prepublishOnly`.
 
-## Project Structure
+Run `vp check` and `vp test` before considering work done.
 
-```
-src/
-  index.mjs        # Vite plugin — filter, publicDir resolve, transformSvgToReact, vite:transform* call
-  htmlToReact.mjs  # Parser helpers: quoteText, styleToObject, camelCase, reactAttr, reactValue, htmlToDOM, DomToReact, htmlToReact
-  types.d.ts       # VitePluginSvgReactOptions, ReactCode, DomToReact/htmlToReact signatures
-  global.d.ts      # declare module "*.svg?react"
-demo/
-  App.tsx, index.tsx, index.html, benchmark.ts, vite-env.d.ts
-tests/
-  index.test.ts
-  fixtures/{mock.ts, react.svg, react-no-props.svg}
-vite.config.ts     # demo config using plugin
-vitest.config.ts
-tsconfig.json
-```
+## Code conventions
 
-## Conventions
+- ESM only (`"type": "module"`). Source is `.mjs` with JSDoc type annotations referencing `./types`; real types live in `src/*.d.ts`. When changing `.mjs` behavior, update `src/types.d.ts` to match.
+- Format with `vp fmt` (Oxfmt). Lint with `vp lint` (Oxlint, type-aware). No Deno tooling — don't reintroduce `deno fmt`/`deno lint`.
+- Only `oxcOptions` is forwarded to `transformWithOxc` (Vite 8+); the Vite ≤7 `transformWithEsbuild` fallback and `esbuildOptions` option were removed in 0.2.0.
+- Coverage uses istanbul with `/* istanbul ignore next */` on Vite-runtime-only branches (`configResolved`, parts of `load`). Don't remove those comments; don't add untestable runtime branches without them.
+- Keep `package.json#files` in sync if you add/remove shipped files under `src/`.
+- Root `vite.config.ts` must stay test-only; demo config lives in `demo/vite.config.ts`. Don't pass `demo` positionally in a way that overrides config resolution — `vp dev demo` picks up `demo/vite.config.ts`.
 
-### Code Style
-- **Formatter**: `deno fmt` — 2-space indent, semicolons omitted in source? Follow existing `src/*.mjs` style; run `pnpm format` before commit.
-- **Linter**: `deno lint src/*.mjs` — fix with `pnpm fix:ts`.
-- **Types**: `tsc --noEmit` with `strict: true`, `allowJs: true`, `checkJs: true` (`tsconfig.json:3-28`). JSDoc `@typedef`/`@type` in `.mjs` files must stay in sync with `src/types.d.ts`.
-- **ESM only**: `"type": "module"` (`package.json:24`). Use `import`/`export`, no `require`.
+## Tests
 
-### Plugin Architecture
-- `include` defaults to `["**/*.svg?react"]` (`src/index.mjs:43`). Use `createFilter(include, exclude)` from `@rollup/pluginutils` (`src/index.mjs:46`). Strip query/hash with `postfixRE = /[?#].*$/s` (`src/index.mjs:47`).
-- Resolve absolute `/path.svg?react` against `config.publicDir` (`src/index.mjs:68-71`). Preserve `cwd`-relative logic.
-- Detect transformer in `buildStart()` via `this.meta.viteVersion[0] >= 8` (`src/index.mjs:55-58`). Branch on `isOxc` for `transformWithOxc` vs `transformWithEsbuild`, `lang` vs `loader`, `oxcOptions` vs `esbuildOptions` (`src/index.mjs:79-87`).
-- `transformSvgToReact` wraps `htmlToReact` output in `createElement` import + `export default function SVGComponent(props = {})` (`src/index.mjs:22-36`). Root spread is `...props`, children must **not** receive props (`src/htmlToReact.mjs:107`).
+- Add/extend cases in `tests/index.test.ts` for any `htmlToReact` / `DomToReact` / plugin `load` change. Fixture SVGs live in `tests/fixtures/`; plugin contexts in `tests/fixtures/mock.ts`.
+- Assert on generated code strings (`SVGComponent`, `createElement`, `style: {…}`, `viewBox`, `props = {}`) — see existing tests.
+- Keep 100% coverage of `src/` (check `vp test` coverage output).
 
-### SVG → React Mapping
-- `reactAttr` (`src/htmlToReact.mjs:56-69`): `class→className`, `for→htmlFor`, `xmlns:xlink`/`xlink:*` → camelCase, `data-*`/`aria-*` passthrough, otherwise `camelCase`.
-- `quoteText` (`src/htmlToReact.mjs:15-16`): quote non-identifier keys (`/^[a-zA-Z_$][a-zA-Z0-9_$]*$/`, single-char allowed).
-- `styleToObject` (`src/htmlToReact.mjs:23-40`): `style="a: b; --v: x"` → `{a: "b", "--v": "x"}` (camelCase keys, preserve CSS vars, `JSON.stringify` values); required by React 19 (`style` must be object).
-- `reactValue` (`src/htmlToReact.mjs:75-77`): always `"${val}"` quoted (except `style`, which uses `styleToObject`).
-- `DomToReact` (`src/htmlToReact.mjs:94-136`): collect `attrParts`, push `...props` at depth `0` only, `join(", ")`; depth-indented `createElement("tag", {attrs}, ...children)`; text nodes emit `` `nodeValue` ``; `firstChildIsText` changes newline handling.
+## Docs
 
-### Testing
-- Framework: `vitest` with `@vitest/browser` and `@vitest/coverage-istanbul` (`package.json:63-75`, `vitest.config.ts` coverage `include: src/*.mjs`).
-- Mock `vite` (`tests/index.test.ts:19-37`): stub `transformWithOxc`/`transformWithEsbuild` to echo `code`.
-- Use fixtures `tests/fixtures/mock.ts` (`mockPlugin7Context`/`mockPlugin8Context`) to simulate `buildStart`.
-- Call `plugin.load` as `Load` type (`tests/index.test.ts:14-17`) with `resolve(__dirname, "./fixtures/react.svg") + "?react"`.
-- Assert: `code` contains `createElement`, `SVGComponent`, `props = {}`, `viewBox`; `map` is defined.
+- Update `README.md` when options or usage change.
+- Update `CHANGELOG.md` (Keep a Changelog) under `[Unreleased]`.
+- `llms.txt` is the LLM-consumable summary — update it if the public API changes.
+- `CLAUDE.md` just points at this file (`@AGENTS.md`).
 
-### Git / Releases
-- Conventional commits not enforced, but keep `CHANGELOG.md` (Keep a Changelog) updated.
-- Tags: `0.0.11`, `0.0.12` exist; current `package.json:3` version is `0.1.0` (current staging, `CHANGELOG.md:10` dated 2026-09-16). When bumping, update `package.json` and `CHANGELOG.md` links.
-- CI: `.github/workflows/` (CodeQL, CI). Do not break `publicDir` or `query` handling — covered by tests.
+## Git
 
-## Agent Workflow
+- Don't commit unless asked. Don't change git config, skip hooks, or force-push.
+- Small, focused diffs; never commit secrets or `node_modules/` / `coverage/` / `dist/` output.
 
-1. **Read before edit**: `src/index.mjs`, `src/htmlToReact.mjs`, `src/types.d.ts`, `tests/index.test.ts`, `README.md`.
-2. **Plan**: For option/behavior changes, update `src/types.d.ts` + `src/index.mjs` + `README.md` + `CHANGELOG.md` + `llms.txt` together.
-3. **Edit**: Keep `.mjs` + JSDoc + `.d.ts` in sync. Preserve `esbuildOptions` deprecated alias when touching options.
-4. **Verify**:
-   ```bash
-   pnpm lint && pnpm check:ts && pnpm test
-   # optional:
-   pnpm format
-   pnpm bench
-   ```
-5. **No new deps** without justification; prefer `@thednp/domparser` + `vite` + `@rollup/pluginutils`.
-6. **Do not** commit `coverage/`, `node_modules/`, `dist-ssr/`, `*.local`.
+<!--VITE PLUS START-->
 
-## Pitfalls
+# Using Vite+, the Unified Toolchain for the Web
 
-- **Do not** add `...props` to child elements — only depth `0` (`src/htmlToReact.mjs:107`).
-- **Do not** replace `vite.transformWithOxc`/`transformWithEsbuild` dynamic import (`src/index.mjs:78`) with static import — breaks Vitest mock.
-- **Do not** change `include` default without updating `src/global.d.ts` and `README.md` Typescript section.
-- **Do not** remove `postfixRE` — `?react` query must be stripped before `readFile`.
-- **Do not** use `fs.readFileSync` — `load` is `async` and uses `fs.promises.readFile` (`src/index.mjs:73`).
+This project is using Vite+, a unified toolchain built on top of Vite, Rolldown, Vitest, tsdown, Oxlint, Oxfmt, and Vite Task. Vite+ wraps runtime management, package management, and frontend tooling in a single global CLI called `vp`. Vite+ is distinct from Vite, and it invokes Vite through `vp dev` and `vp build`. Run `vp help` to print a list of commands and `vp <command> --help` for information about a specific command.
 
-## Useful References
+Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.dev/guide/.
 
-- Plugin entry: `src/index.mjs:39`
-- Transform: `src/htmlToReact.mjs:143`
-- Types: `src/types.d.ts:21`
-- Tests: `tests/index.test.ts:39` (`describe("vite-react-svg")`)
-- Benchmark: `demo/benchmark.ts`
-- Vite config: `vite.config.ts:10`
+## Built-in Commands vs Scripts
+
+`vp <name>` runs a built-in command. `vp run <name>` runs a `package.json` script or a `vite.config.ts` task. Scripts cannot overwrite built-ins, so `vp dev` and `vp run dev` may do different things. Check `package.json` and `vite.config.ts` first, and run `vp run <name>` when the project defines a script or task with that name.
+
+## Running Scripts
+
+Run TypeScript and JavaScript files with `vpx <file>`, for example `vpx ./scripts/seed.ts --dry-run`. It handles enums, decorators, JSX, and tsconfig `paths`, so do not add `tsx` or `ts-node` to run scripts. `vpx --watch <file>` reruns the file when a file it uses changes, in place of `tsx watch`. `vp node <file>` runs plain Node.js.
+
+## Tool Versions
+
+Run `vp toolchain` to show versions and relationships in the active Vite+
+release. Add a tool name to select part of the graph. For example, run
+`vp toolchain vite`. Use `--global` to ignore the local `vite-plus` package. Use
+`vp why <package>` to show the package-manager dependency graph.
+
+## Review Checklist
+
+- [ ] Run `vp install` after pulling remote changes and before getting started.
+- [ ] Run `vp check` and `vp test` to format, lint, type check and test changes.
+- [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
+- [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
+
+<!--VITE PLUS END-->

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { createFilter } from "@rollup/pluginutils";
+import { createFilter, transformWithOxc } from "vite";
 import { htmlToReact } from "./htmlToReact.mjs";
 
 const cwd = process.cwd();
@@ -10,7 +10,6 @@ const cwd = process.cwd();
 /** @typedef {import("./types").VitePluginSvgReactOptions} VitePluginSvgReactOptions */
 /** @typedef {import("vite").ResolvedConfig} ResolvedConfig */
 /** @typedef {import("vite").BuildAppHook} BuildAppHook */
-/** @typedef {import("vite").ESBuildOptions} ESBuildOptions */
 /** @typedef {import("vite").OxcOptions} OxcOptions */
 /** @typedef {ThisParameterType<BuildAppHook>} PluginContext */
 
@@ -37,25 +36,16 @@ export default function SVGComponent(props = {}) {
 
 /** @type {VitePluginReactSVG} */
 export default function vitePluginSvgReact(options = {}) {
-  const {
-    esbuildOptions,
-    oxcOptions,
-    include = ["**/*.svg?react"],
-    exclude,
-  } = options;
+  const { oxcOptions, include = ["**/*.svg?react"], exclude } = options;
   const filter = createFilter(include, exclude);
   const postfixRE = /[?#].*$/s;
   /** @type {Partial<ResolvedConfig>} */
   let config;
-  let isOxc = true;
 
   return {
     name: "react-svg",
     enforce: "pre",
-    buildStart() {
-      const { viteVersion } = this.meta;
-      isOxc = Number(viteVersion[0]) >= 8;
-    },
+
     // istanbul ignore next - impossible to test outside of vite runtime
     configResolved(cfg) {
       config = cfg;
@@ -75,28 +65,23 @@ export default function vitePluginSvgReact(options = {}) {
         // Transform SVG to React component
         const componentCode = transformSvgToReact(svgCode);
 
-        const vite = await import("vite");
-        const transformer = isOxc ? "transformWithOxc" : "transformWithEsbuild";
-        const langProp = isOxc ? "lang" : "loader";
-        const options = (isOxc ? oxcOptions : esbuildOptions) || {};
-        // const mapProp = isOxc ? "source_map" : "sourcemap";
-
-        // Transform the component code using esbuild/oxc
-        const result = await vite[transformer](componentCode, id, {
-          [langProp]: "jsx",
+        // Transform the component code using oxc.
+        // `htmlToReact` already emits plain createElement() JS — there is no
+        // JSX to parse, so "js" is the correct lang (byte-identical output to
+        // "jsx", minus the JSX parser pass).
+        // Keep sourcemaps on: Vite's dev server inlines a sourcemap into every
+        // JS module regardless, and its high-resolution fallback map is larger
+        // than the one oxc generates here. Production is unaffected
+        // (build.sourcemap defaults to false).
+        const { map, code } = await transformWithOxc(componentCode, id, {
+          lang: "js",
           sourcemap: true,
-          ...options,
+          ...oxcOptions,
         });
 
         return {
-          code: result.code,
-          map: result.map
-            ? (
-              typeof result.map === "string"
-                ? JSON.parse(result.map)
-                : result.map
-            )
-            : /* istanbul ignore next @preserve */ null,
+          code,
+          map,
         };
       }
       return null;

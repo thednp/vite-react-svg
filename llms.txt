@@ -1,145 +1,110 @@
-# vite-react-svg
+# vite-react-svg — LLM summary
 
-> Vite plugin that transforms SVG files into React components via DOMParser. ~3× faster than vite-plugin-svgr with smaller output and full HMR/TS/Vite 7+8 support.
+> Vite plugin that transforms `*.svg?react` imports into React 19 components. Fast SVG parsing via `@thednp/domparser`, codegen to `createElement()` calls, then run through Vite's `transformWithOxc` as plain JS (`lang: "js"`, Vite 8+ / rolldown). ESM only.
 
-## Overview
+- Package: `vite-react-svg` v0.2.0
+- Repo: https://github.com/thednp/vite-react-svg
+- License: MIT
+- Runtime deps: `vite` (catalog), `@thednp/domparser`
+- Peer: `vite ^8.0.0`, `react ^19.0.0`
+- Entry: `src/index.mjs` (default export `vitePluginSvgReact`), types: `src/types.d.ts`
 
-- **Purpose**: Import any `.svg?react` as a React component: `import Icon from './icon.svg?react'`.
-- **Core**: Uses [@thednp/domparser](https://github.com/thednp/domparser) (`src/htmlToReact.mjs:1-151`) to parse SVG → DOM → `createElement` calls, then Vite's `transformWithOxc` (Vite >=8) or `transformWithEsbuild` (Vite 7-) to emit JSX.
-- **Performance**: ~53ms vs 158ms for vite-plugin-svgr (100×5 iterations), ~783B vs 958B output. See `demo/benchmark.ts`.
-- **Compatibility**: Vite 5/6/7/8, React 19, TypeScript, HMR, `publicDir` resolution.
-- **License**: MIT — [LICENSE](LICENSE)
-
-## Installation
+## Install
 
 ```bash
 npm install -D vite-react-svg
-pnpm add -D vite-react-svg
-yarn add -D vite-react-svg
-deno add -D npm:vite-react-svg
-bun add -D vite-react-svg
+# pnpm add -D vite-react-svg
+# bun add -D vite-react-svg
+# vp add -D vite-react-svg
 ```
 
-- Package: `vite-react-svg` v0.1.0 — [package.json](package.json)
-- Peer deps: `vite ^5 || ^6 || ^7 || ^8`, `react ^19`
-- Entry: `src/index.mjs` (ESM), types: `src/types.d.ts`
-
-## Usage
-
-### Vite config
+## Quick start
 
 ```ts
 // vite.config.ts
-import { defineConfig } from 'vite'
-import reactSVG from 'vite-react-svg'
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import reactSVG from "vite-react-svg";
 
 export default defineConfig({
-  plugins: [reactSVG({ include: ['**/*.svg?react'] })]
-})
+  plugins: [react(), reactSVG()],
+});
 ```
-
-- Full config example: [vite.config.ts](vite.config.ts)
-- Demo app: [demo/App.tsx](demo/App.tsx)
-
-### In code
-
-```tsx
-import Icon from './icon.svg?react'
-
-export default () => (
-  <Icon className="my-icon" width={24} height={24} style={{ fill: 'currentColor' }} />
-)
-```
-
-- All SVG attributes become default props; overridden by passed props via `...props` spread on root element (`src/index.mjs:22-36`, `src/htmlToReact.mjs:107`).
-- Requires `viewBox`/`xmlns` for correct rendering.
-
-### TypeScript
 
 ```ts
+// src/vite-env.d.ts
 /// <reference types="vite/client" />
 /// <reference types="vite-react-svg" />
 ```
 
-Declaration provided by `src/global.d.ts:1-9`:
+```tsx
+import Icon from "./icon.svg?react";
 
-```ts
-declare module "*.svg?react" {
-  import { FC, SVGProps } from "react";
-  const content: FC<SVGProps<SVGElement> & { width?, height? }>;
-  export default content;
-}
+const App = () => (
+  <div>
+    <Icon className="my-icon" width={24} height={24} style={{ fill: "currentColor" }} />
+  </div>
+);
 ```
-
-### Public folder SVGs
-
-Absolute imports like `/logo.svg?react` resolve against `viteConfig.publicDir` (`src/index.mjs:68-71`).
 
 ## API
 
-### `vite-react-svg` plugin options
-
 ```ts
-interface VitePluginReactSvgOptions {
-  oxcOptions?: OxcOptions          // Vite 8+ (rolldown) passthrough to transformWithOxc
-  esbuildOptions?: EsbuildTransformOptions // @deprecated — Vite 7- passthrough to transformWithEsbuild
-  include?: FilterPattern           // default ["**/*.svg?react"]
-  exclude?: FilterPattern
+import reactSVG from "vite-react-svg";
+
+reactSVG({
+  include?: string | RegExp | (string | RegExp)[]; // default ["**/*.svg?react"]
+  exclude?: string | RegExp | (string | RegExp)[];
+  oxcOptions?: OxcOptions; // Vite 8+, passed to transformWithOxc
+})
+```
+
+- Plugin: `{ name: "react-svg", enforce: "pre" }`. `load(id)` handles filtered IDs, strips `?query/#hash` (`/[?#].*$/s`), resolves `/abs.svg?react` against `viteConfig.publicDir`, and returns `{ code, map }` with sourcemap.
+- Generated module shape:
+
+```js
+import { createElement } from "react";
+
+export default function SVGComponent(props = {}) {
+  return createElement("svg", { viewBox: "...", ...props }, /* children */);
 }
 ```
 
-- Types: [src/types.d.ts](src/types.d.ts)
-- Implementation: [src/index.mjs](src/index.mjs)
-- Filter uses `@rollup/pluginutils` `createFilter`; query/hash stripped via `/[?#].*$/s`.
+- Root SVG attributes become defaults; **user props win** via trailing `...props` spread (children never get `...props`).
+- Inline `style="color: red; --v: 10px"` is compiled to `style: {color: "red", "--v": "10px"}` (object) — required by React 19, which rejects string `style` props.
+- `*.svg?react` typing (`src/global.d.ts`): `FC<Omit<SVGProps<SVGElement>, "width" | "height"> & { width?, height? }>` — `width`/`height` also accept `null` (e.g. `width={null}` removes the attribute).
 
-### `htmlToReact` utilities
+## Helpers (shipped, covered by tests)
 
-- `htmlToReact(input: string): { code, attributes }` — SVG string → `createElement` code (`src/htmlToReact.mjs:143-151`)
-- `DomToReact(node, depth): string` — DOM node → `createElement` string (`src/htmlToReact.mjs:94-136`)
-- `htmlToDOM(input): ParseResult["root"]` — string → DOM via `@thednp/domparser` (`src/htmlToReact.mjs:84-88`)
-- `reactAttr(attr): string` — maps `class`→`className`, `for`→`htmlFor`, `xmlns:xlink`/`xlink:*`, preserves `data-*`/`aria-*`, camelCases rest (`src/htmlToReact.mjs:56-69`)
-- `styleToObject(style): string` — `style="a: b; --v: x"` → `{a: "b", "--v": "x"}` object literal; required by React 19 (`src/htmlToReact.mjs:23-40`)
-- `camelCase(input)` / `quoteText(key)` / `reactValue(val)` — helpers (`src/htmlToReact.mjs:15-16`, `:46-50`, `:75-77`)
+- `htmlToReact(input: string): { code: string; attributes: Record<...> }` — SVG string → `createElement(...)` code string. Empty/invalid input → `{ code: "", attributes: {} }`; non-string throws `TypeError("input must be a string")`.
+- `DomToReact(node, depth?)` — DOM node → code string.
+- `htmlToDOM(input)` — string → parsed root via `@thednp/domparser`.
+- `styleToObject(style)` — inline style string → React style object literal (`{a: "b", "--v": "x"}`).
+- `reactAttr(attr)` — `class`→`className`, `for`→`htmlFor`, `xmlns:xlink`/`xlink:*`→camelCase, `data-*`/`aria-*` passthrough, hyphenated → camelCase.
+- `quoteText(key)` — quotes non-identifier keys (`/^[a-zA-Z_$][a-zA-Z0-9_$]*$/`, single-char allowed).
 
-## Benchmarks
+## Performance
 
-Run locally:
+`pnpm bench` (`vpx demo/benchmark.ts`) — 100 iterations × 5 samples vs `vite-plugin-svgr`: ~23ms vs ~174ms (**~8x faster**), 777 vs 958 bytes output on Node 26 / Vite+ 8.4. Numbers vary by machine. `pnpm bench:readme` (`--readme`) also regenerates the `<!-- BENCH:START/END -->` block in `README.md` (table, speed claim, visual bars, last bench date; Notes/Key Advantages below it stay manual).
 
-```bash
-pnpm bench  # node --experimental-transform-types demo/benchmark.ts
-```
+## Dev toolchain
 
-Source: [demo/benchmark.ts](demo/benchmark.ts) — compares `vite-react-svg` vs `vite-plugin-svgr` on a sample SVG (100 iterations × 5 samples).
+- Vite+ (`vp`): `vp install`, `vp check` (fmt+lint+types), `vp test`, `vp dev demo` (demo on port 4000 via `demo/vite.config.ts`), `vpx demo/benchmark.ts`. Root `vite.config.ts` holds test/coverage config only; no Deno tooling.
+- Workspace: `pnpm-workspace.yaml` with `packages: [".", "demo"]` and the Vite+ catalog (`vite`, `vitest`, `vite-plus`, …). Demo deps live in `demo/package.json`.
+- Tests: `tests/index.test.ts` (19 tests, 100% coverage of `src/`), fixtures in `tests/fixtures/`, `vite` mocked. CI: `.github/workflows/ci.yml` (setup-vp → `vp check` + `vp test`), `codeql.yml`, `publish.yml` (trusted publishing).
 
-## Development
+## Notes / caveats
 
-- Dev server: `pnpm dev` (`vite serve demo --config vite.config.ts`)
-- Tests: `pnpm test` (`vitest --run`) / `pnpm test:watch` (`vitest`, watch mode; auto-loads `vitest.config.ts`)
-- Lint: `pnpm lint` (`deno lint src/*.mjs`), Fix: `pnpm fix:ts`
-- Format: `pnpm format` (`deno fmt src/*.mjs src/*.ts demo/*.tsx demo/*.ts`)
-- Type check: `pnpm check:ts` (`tsc --noEmit`)
-- Coverage: `vitest` with `@vitest/coverage-istanbul` → `coverage/`
-
-Tests live in [tests/index.test.ts](tests/index.test.ts) with fixtures in [tests/fixtures/](tests/fixtures/).
-
-## Project Structure
-
-- [src/index.mjs](src/index.mjs) — Vite plugin (`name: "react-svg"`, `enforce: "pre"`, `load` hook)
-- [src/htmlToReact.mjs](src/htmlToReact.mjs) — SVG → React `createElement` transform
-- [src/types.d.ts](src/types.d.ts) — Plugin and helper types
-- [src/global.d.ts](src/global.d.ts) — `*.svg?react` module declaration
-- [demo/](demo/) — Demo app + benchmark
-- [tests/](tests/) — Vitest suite
+- Query suffix required: `import Icon from "./x.svg?react"`. Custom `include` filters need matching `declare module` updates.
+- Keep `viewBox` + `xmlns` in SVG source for correct rendering.
+- SVGs in `public/` (or custom `publicDir`) are resolved.
+- ESM only (`"type": "module"`).
+- 0.2.0 removed the deprecated `esbuildOptions` (Vite ≤7 path uses a fixed `{ loader: "jsx", sourcemap: true }`); `vite` moved to `dependencies`, peer range narrowed to `^8.0.0`.
 
 ## Links
 
-- Repository: https://github.com/thednp/vite-react-svg
+- README: full options + usage
+- CHANGELOG.md: version history (Keep a Changelog)
+- AGENTS.md: contributor/agent workflow (`vp check`, `vp test`)
 - Issues: https://github.com/thednp/vite-react-svg/issues
-- NPM: https://www.npmjs.com/package/vite-react-svg
-- Acknowledgements: [vite-plugin-svgr](https://github.com/pd4d10/vite-plugin-svgr), [vite-solid-svg](https://github.com/thednp/vite-solid-svg)
-
-## Optional
-
-- Detailed docs: [README.md](README.md)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
-- Agent guide: [AGENTS.md](AGENTS.md)
+- Related: https://github.com/thednp/vite-solid-svg, https://github.com/thednp/domparser, https://github.com/thednp/tinymce-solid

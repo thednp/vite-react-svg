@@ -1,8 +1,7 @@
 {
-   // https://janessagarrow.com/blog/typescript-and-esbuild/
+  // https://janessagarrow.com/blog/typescript-and-esbuild/
   "compilerOptions": {
     "lib": ["DOM", "ESNext", "DOM.Iterable"],
-    "rootDir": "./",
     "module": "ESNext",
     "target": "ESNext",
     "moduleResolution": "Bundler",
@@ -26,9 +25,6 @@
     "checkJs": true,
     "jsx": "react-jsx"
   },
-  "include": [
-    "tests/index.test.ts",
-    "./src/types.d.ts",
-  ],
-  "exclude": ["node_modules", "experiments", "coverage"],
+  "include": ["tests/index.test.ts", "./src/types.d.ts"],
+  "exclude": ["node_modules", "experiments", "coverage", "demo"]
 }

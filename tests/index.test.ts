@@ -1,37 +1,26 @@
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { VitePluginSvgReactOptions } from "../src/types";
-import { mockPlugin7Context, mockPlugin8Context } from "./fixtures/mock"
 
 // import plugin
 import svgReact from "../src/index.mjs";
-
 import { htmlToReact, quoteText, styleToObject, reactAttr } from "../src/htmlToReact.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-type Load = (
-  id: string,
-  ops?: { ssr: boolean },
-) => Promise<({ code: string; map: null } | null)>;
+type Load = (id: string, ops?: { ssr: boolean }) => Promise<{ code: string; map: null } | null>;
 
-vi.mock('vite', async () => {
-  const actual = await vi.importActual('vite');
+vi.mock("vite", async () => {
+  const actual = await vi.importActual("vite");
   return {
     ...actual,
     // Mock any Vite exports if necessary
     transformWithOxc: vi.fn().mockImplementation((code) =>
       Promise.resolve({
-        code,  // return the same code that was passed
-        map: `[{"file": "./file.ts"}]`
-      })
-    ),
-    transformWithEsbuild: vi.fn().mockImplementation((code) =>
-      Promise.resolve({
-        code,  // return the same code that was passed
-        map: [{ "file": "./file.ts" }]
-      })
+        code, // return the same code that was passed
+        map: { version: 3, sources: [], names: [], mappings: "" },
+      }),
     ),
   };
 });
@@ -48,36 +37,9 @@ describe("vite-react-svg", () => {
     expect(typeof plugin.load).toBe("function");
   });
 
-  it("should transform svg files with ?react query with vite 7", async () => {
+  it("should transform svg files with ?react query", async () => {
     const plugin = svgReact();
-    // @ts-expect-error - this is testing
-    plugin?.buildStart?.call(mockPlugin7Context);
-    const svgPath = resolve(__dirname, "./fixtures/react.svg");
-    const result = await (plugin.load as Load)(svgPath + "?react");
 
-    expect(result).toBeDefined();
-    expect(typeof result?.code).toBe("string");
-
-    // Check if the transformed code includes React imports
-    expect(result?.code).toContain("import { createElement } from");
-
-    // Check if the transformed code creates a component
-    expect(result?.code).toContain("export default function SVGComponent");
-
-    // Check if the component handles props
-    expect(result?.code).toContain("props = {}");
-
-    // Check if SVG content is included
-    expect(result?.code).toContain("viewBox");
-
-    // Check if SVG map is included
-    expect(result?.map).toBeDefined();
-  });
-
-  it("should transform svg files with ?react query with vite 8", async () => {
-    const plugin = svgReact();
-    // @ts-expect-error - this is testing
-    plugin?.buildStart?.call(mockPlugin8Context);
     const svgPath = resolve(__dirname, "./fixtures/react.svg");
     const result = await (plugin.load as Load)(svgPath + "?react");
 
@@ -102,8 +64,7 @@ describe("vite-react-svg", () => {
 
   it("should not have any default props", async () => {
     const plugin = svgReact();
-    // @ts-expect-error - this is testing
-    plugin?.buildStart?.call(mockPlugin8Context);
+
     const svgPath = resolve(__dirname, "./fixtures/react-no-props.svg");
     const result = await (plugin.load as Load)(svgPath + "?react");
 
@@ -173,11 +134,14 @@ describe("vite-react-svg", () => {
     expect(code).toContain('style: {color: "red", backgroundColor: "blue"}');
     expect(code).not.toContain('style: "color: red');
     // syntax valid
+    // oxlint-disable-next-line no-implied-eval
     expect(() => new Function("createElement", "props", `return ${code}`)).not.toThrow();
   });
 
   it("should convert style string on children and preserve props spread", () => {
-    const { code } = htmlToReact('<svg viewBox="0 0 24 24" style="color: red;"><rect style="fill: red; stroke-width: 2" /></svg>');
+    const { code } = htmlToReact(
+      '<svg viewBox="0 0 24 24" style="color: red;"><rect style="fill: red; stroke-width: 2" /></svg>',
+    );
     expect(code).toContain('style: {color: "red"}');
     expect(code).toContain('style: {fill: "red", strokeWidth: "2"}');
     expect(code).toContain("...props");
@@ -193,14 +157,16 @@ describe("vite-react-svg", () => {
     expect(styleToObject("color; ; background: blue")).toBe('{background: "blue"}');
     expect(styleToObject("color:; :red")).toBe("{}");
     // value containing colon (url)
-    expect(htmlToReact('<svg style="background: url(https://example.com/a:b)"></svg>').code)
-      .toContain('background: "url(https://example.com/a:b)"');
+    expect(
+      htmlToReact('<svg style="background: url(https://example.com/a:b)"></svg>').code,
+    ).toContain('background: "url(https://example.com/a:b)"');
   });
 
   it("should handle empty SVG without leading comma", () => {
     const { code } = htmlToReact("<svg></svg>");
     expect(code).toBe('createElement("svg", {...props})');
     expect(code).not.toContain("{,");
+    // oxlint-disable-next-line no-implied-eval
     expect(() => new Function("createElement", "props", `return ${code}`)).not.toThrow();
   });
 
@@ -238,7 +204,10 @@ describe("vite-react-svg", () => {
   it("should render style objects with React 19 SSR without throwing", async () => {
     const React = (await import("react")).default;
     const { renderToString } = await import("react-dom/server");
-    const { code } = htmlToReact('<svg style="color: red; background-color: blue"><rect style="fill: red" /></svg>');
+    const { code } = htmlToReact(
+      '<svg style="color: red; background-color: blue"><rect style="fill: red" /></svg>',
+    );
+    // oxlint-disable-next-line no-implied-eval
     const el = new Function("createElement", "props", `return ${code}`)(React.createElement, {});
     expect(el.props.style).toEqual({ color: "red", backgroundColor: "blue" });
     const html = renderToString(el);
@@ -250,7 +219,10 @@ describe("vite-react-svg", () => {
     const vite = await import("vite");
     const code = h2r("<svg></svg>").code;
     const comp = `import { createElement } from "react"; export default function SVGComponent(props = {}) { return ${code}; }`;
-    const res = await vite.transformWithOxc(comp, "empty.svg?react", { lang: "jsx", sourcemap: true });
+    const res = await vite.transformWithOxc(comp, "empty.svg?react", {
+      lang: "jsx",
+      sourcemap: true,
+    });
     expect(res.code).toBeDefined();
     expect(res.code).toContain("createElement");
   });

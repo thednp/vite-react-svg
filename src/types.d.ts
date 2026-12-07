@@ -1,27 +1,11 @@
-/// <reference path="global.d.ts" />
+import "./global.d.ts";
 
-import type {
-  ChildLike,
-  DOMNode,
-  NodeLike,
-  ParseResult,
-  RootNode,
-} from "@thednp/domparser";
+import type { ChildLike, DOMNode, NodeLike, ParseResult, RootNode } from "@thednp/domparser";
 
-import React from "react";
-
-import type { FilterPattern } from "@rollup/pluginutils";
-import type {
-  EsbuildTransformOptions,
-  OxcOptions,
-  Plugin,
-  ResolvedConfig,
-} from "vite";
+import type { OxcOptions, Plugin, ResolvedConfig, FilterPattern } from "vite";
 
 export type VitePluginSvgReactOptions = {
   oxcOptions?: OxcOptions;
-  /** @deprecated */
-  esbuildOptions?: EsbuildTransformOptions;
   exclude?: FilterPattern;
   include?: FilterPattern;
 };
@@ -36,11 +20,12 @@ export type ReactCode = {
   attributes?: Record<string, string | Record<string, string>>;
 };
 
-type ChildEl = ChildLike & Omit<NodeLike, "attributes"> & {
-  attributes: Record<string, string>;
-} & {
-  children: ChildLike[];
-};
+type ChildEl = ChildLike &
+  Omit<NodeLike, "attributes"> & {
+    attributes: Record<string, string>;
+  } & {
+    children: ChildLike[];
+  };
 
 /**
  * Converts a `ChildLike` to a React code string
@@ -52,15 +37,10 @@ export const DomToReact: (input: ChildEl, depth?: number) => string;
 /**
  * Converts HTML to React code.
  */
-export const htmlToReact: (
-  input?: string,
-) => ReactCode;
+export const htmlToReact: (input?: string) => ReactCode;
 
 /** Converts HTML to DOMLike */
-export const htmlToDOM: (
-  input?: string,
-  options?: Partial<ParserOptions>,
-) => ParseResult["root"];
+export const htmlToDOM: (input?: string, options?: Partial<ParserOptions>) => ParseResult["root"];
 
 /**
  * Returns a quoted string if the key is a valid identifier,
