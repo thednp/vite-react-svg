@@ -5,7 +5,13 @@ import type { VitePluginSvgReactOptions } from "../src/types";
 
 // import plugin
 import svgReact from "../src/index.mjs";
-import { htmlToReact, quoteText, styleToObject, reactAttr } from "../src/htmlToReact.mjs";
+import {
+  DomToReact,
+  htmlToReact,
+  quoteText,
+  styleToObject,
+  reactAttr,
+} from "../src/htmlToReact.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -89,6 +95,20 @@ describe("vite-react-svg", () => {
     expect(result).toBeNull();
   });
 
+  it("should resolve root absolute ids against the public directory", async () => {
+    const plugin = svgReact();
+    // @ts-expect-error - `configResolved` is a vite hook
+    plugin.configResolved?.({ publicDir: resolve(__dirname, "./fixtures") });
+    const result = await (plugin.load as Load)?.("/react.svg?react");
+    expect(result?.code).toContain("viewBox");
+  });
+
+  it("should throw when the svg file cannot be found", async () => {
+    const plugin = svgReact();
+    await expect((plugin.load as Load)?.("/missing.svg?react")).rejects.toThrow(/ENOENT/);
+    await expect((plugin.load as Load)?.("missing.svg?react")).rejects.toThrow(/ENOENT/);
+  });
+
   it("should work with React special attributes", () => {
     // a set of tests to add full coverage
     // while the plugin is designed strictly for SVG
@@ -110,13 +130,72 @@ describe("vite-react-svg", () => {
   it("should handle invalid markup", () => {
     expect(htmlToReact()).toEqual({ code: "", attributes: {} });
 
-    try {
-      // @ts-expect-error - we need to test this case
-      htmlToReact({});
-    } catch (er: unknown) {
-      expect(er).toBeInstanceOf(TypeError);
-      expect((er as TypeError).message).toEqual("input must be a string");
+    for (const input of [{}, 0, false]) {
+      try {
+        // @ts-expect-error - we need to test these cases
+        htmlToReact(input);
+        expect.unreachable("should throw");
+      } catch (er: unknown) {
+        expect(er).toBeInstanceOf(TypeError);
+        expect((er as TypeError).message).toEqual("input must be a string");
+      }
     }
+  });
+
+  it("should decode entities in attributes and text", () => {
+    const { code, attributes } = htmlToReact(
+      '<svg data-a="a&amp;b"><text>x &#8212; y</text></svg>',
+    );
+    expect(attributes?.["data-a"]).toBe("a&b");
+    expect(code).toContain("x — y");
+  });
+
+  it("should escape text and attribute values so generated code stays valid", () => {
+    const { code } = htmlToReact(
+      "<svg aria-label='say \"hi\"'><text>`tick` ${evil} a\\b</text></svg>",
+    );
+    expect(code).toContain('\\"hi\\"');
+    expect(code).toContain('"`tick` ${evil} a\\\\b"');
+    // oxlint-disable-next-line no-implied-eval
+    expect(() => new Function("createElement", "props", `return ${code}`)).not.toThrow();
+  });
+
+  it("should render CDATA sections as literal text", () => {
+    const { code } = htmlToReact("<svg><text><![CDATA[a < b & c]]></text></svg>");
+    expect(code).toContain('"a < b & c"');
+    expect(code).not.toContain("undefined");
+  });
+
+  it("should skip comments and processing instructions", () => {
+    const { code } = htmlToReact('<?xml version="1.0"?><svg><!-- note --><path d="M0 0"/></svg>');
+    expect(code).toContain('createElement("path"');
+    expect(code).not.toContain("undefined");
+    expect(code).not.toContain("?xml");
+  });
+
+  it("should keep siblings after a nested processing instruction", () => {
+    const { code } = htmlToReact('<svg><?php echo 1 ?><path d="M0 0"/></svg>');
+    expect(code).toContain('createElement("path"');
+  });
+
+  it("should handle node inputs without attributes or text value", () => {
+    expect(DomToReact({ tagName: "g", nodeName: "G", children: [] } as never)).toBe(
+      'createElement("g", {...props})',
+    );
+    expect(DomToReact({ nodeName: "#text", nodeValue: "" } as never)).toBe("");
+    expect(DomToReact({ nodeName: "#cdata", nodeValue: "x" } as never)).toBe('"x"');
+    expect(DomToReact({ nodeName: "#comment", nodeValue: "<!-- c -->" } as never)).toBe("");
+  });
+
+  it("should re-export the converter helpers from the package entry", async () => {
+    const entry = await import("../src/index.mjs");
+    expect(typeof entry.htmlToReact).toBe("function");
+    expect(typeof entry.htmlToDOM).toBe("function");
+    expect(typeof entry.DomToReact).toBe("function");
+    expect(typeof entry.quoteText).toBe("function");
+    expect(typeof entry.styleToObject).toBe("function");
+    expect(typeof entry.parseSvg).toBe("function");
+    expect(entry.htmlToReact).toBe(htmlToReact);
   });
 
   it("should accept plugin options", () => {

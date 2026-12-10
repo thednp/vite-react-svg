@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import process from "node:process";
 import { createFilter, transformWithOxc } from "vite";
 import { htmlToReact } from "./htmlToReact.mjs";
 
-const cwd = process.cwd();
+// The converter helpers declared in `src/types.d.ts` are part of the public
+// API of the package root, re-export them so the types match the runtime.
+export { DomToReact, htmlToDOM, htmlToReact, quoteText, styleToObject } from "./htmlToReact.mjs";
+export { parseSvg } from "./svgParser.mjs";
 
 /** @typedef {typeof import("./types").VitePluginReactSVG} VitePluginReactSVG */
 /** @typedef {import("./types").VitePluginSvgReactOptions} VitePluginSvgReactOptions */
@@ -12,6 +14,28 @@ const cwd = process.cwd();
 /** @typedef {import("vite").BuildAppHook} BuildAppHook */
 /** @typedef {import("vite").OxcOptions} OxcOptions */
 /** @typedef {ThisParameterType<BuildAppHook>} PluginContext */
+
+/**
+ * Reads an SVG file.
+ *
+ * Vite resolves root absolute ids (e.g. `/logo.svg?react`) against the
+ * public directory, but every other id is a plain file system path, even
+ * when it points outside of the current working directory. The public
+ * directory is therefore only used as a fallback for ids that cannot be
+ * read from disk.
+ *
+ * @param {string} file
+ * @param {string | undefined} publicDir
+ * @returns {Promise<string>}
+ */
+async function readSvg(file, publicDir) {
+  try {
+    return await fs.promises.readFile(file, "utf8");
+  } catch (error) {
+    if (!publicDir || !file.startsWith("/")) throw error;
+    return await fs.promises.readFile(path.resolve(publicDir, file.slice(1)), "utf8");
+  }
+}
 
 /**
  * Compiles SVGs to React component code
@@ -53,14 +77,9 @@ export default function vitePluginSvgReact(options = {}) {
     async load(id) {
       if (filter(id)) {
         const file = id.replace(postfixRE, "");
-        // Resolve the file path
-        /* istanbul ignore next @preserve - we cannot test this outside the vite runtime */
-        const filePath =
-          !file.startsWith(cwd) && file.startsWith("/") && config?.publicDir
-            ? path.resolve(config.publicDir, file.slice(1))
-            : file;
+
         // Read the SVG file
-        const svgCode = await fs.promises.readFile(filePath, "utf8");
+        const svgCode = await readSvg(file, config?.publicDir);
 
         // Transform SVG to React component
         const componentCode = transformSvgToReact(svgCode);

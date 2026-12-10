@@ -10,7 +10,7 @@ export default defineConfig({
       provider: "istanbul",
       reporter: ["html", "text", "lcov"],
       enabled: true,
-      include: ["src/index.mjs", "src/htmlToReact.mjs"],
+      include: ["src/index.mjs", "src/htmlToReact.mjs", "src/svgParser.mjs"],
     },
   },
 });

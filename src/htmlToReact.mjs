@@ -1,4 +1,4 @@
-import { Parser } from "@thednp/domparser/parser";
+import { parseSvg } from "./svgParser.mjs";
 
 /** @typedef {typeof import("./types").DomToReact} DomToReact */
 /** @typedef {typeof import("./types").htmlToDOM} htmlToDOM */
@@ -9,10 +9,11 @@ import { Parser } from "@thednp/domparser/parser";
 
 /**
  * Returns a quoted string if the key is a valid identifier,
- * otherwise returns the original key.
+ * otherwise returns it JSON escaped.
  * @type {typeof import('./types').quoteText}
  */
-export const quoteText = (key) => (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `"${key}"`);
+export const quoteText = (key) =>
+  /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
 
 /**
  * Converts an inline style string to a React style object literal string.
@@ -71,11 +72,11 @@ export const reactAttr = (att) => {
 };
 
 /**
- * Returns the React value enclosed in quotes or brackets depending on the value.
+ * Returns the React value as a JSON string literal (numbers stay bare).
  * @param {string | number} val
  */
 export const reactValue = (val) => {
-  return `"${val}"`;
+  return JSON.stringify(val);
 };
 
 /**
@@ -83,23 +84,45 @@ export const reactValue = (val) => {
  *
  * @type {htmlToDOM}
  */
-const htmlToDOM = (input) => {
-  if (!input) return { nodeName: "#document", children: [] };
+export const htmlToDOM = (input) => {
+  if (input === undefined || input === null) return { nodeName: "#document", children: [] };
   if (typeof input !== "string") throw new TypeError("input must be a string");
-  return Parser().parseFromString(input).root;
+  return parseSvg(input).root;
+};
+
+/**
+ * Finds the root element of a parsed document.
+ *
+ * Text, comments and processing instructions (e.g. `<?xml ... ?>`) can
+ * precede the root element, they are not part of the component.
+ *
+ * @param {ReturnType<htmlToDOM>} doc
+ * @returns {ChildLike | undefined}
+ */
+const findRoot = (doc) => {
+  for (const child of doc.children) {
+    if (!child.tagName || child.tagName.startsWith("?")) continue;
+    return child;
+  }
+  return undefined;
 };
 
 /**
  * Converts a `DOMNode` to a React code string
  * @type {DomToReact}
  */
-const DomToReact = (input, depth = 0) => {
+export const DomToReact = (input, depth = 0) => {
   const { tagName, nodeName, attributes, children, nodeValue } = input;
-  const isText = nodeName === "#text";
+  // text nodes are string literals, comments are not rendered
+  if (nodeName === "#text" || nodeName === "#cdata") {
+    return nodeValue ? JSON.stringify(nodeValue) : "";
+  }
+  if (!tagName || tagName.startsWith("?")) return "";
+
   const firstChildIsText = children?.[0]?.nodeName === "#text";
   const attributeEntries = Object.entries(attributes || {});
-  const spaces = "  ".repeat(depth); // Calculate spaces based on depth
-  let output = isText ? "" : spaces + `createElement("${tagName}", `;
+  const spaces = "  ".repeat(depth);
+  let output = spaces + `createElement("${tagName}", `;
 
   const attrParts = attributeEntries.map(([key, value]) => {
     const name = reactAttr(key);
@@ -110,34 +133,29 @@ const DomToReact = (input, depth = 0) => {
   });
   if (depth === 0) attrParts.push("...props");
   const attributesHTML = attrParts.join(", ");
-  output += !isText ? `{${attributesHTML}}` : "";
-  output += !isText && children?.length ? "," : "";
+  output += `{${attributesHTML}}`;
 
+  const childCodes = [];
   if (children?.length) {
-    const childrenHTML = children
-      // Increase depth for children
-      .map(
-        (child) =>
-          (firstChildIsText
-            ? attributeEntries.length
-              ? " "
-              : ""
-            : // @ts-expect-error - this is mjs
-              "\n" + "  ".repeat(depth + 1)) + DomToReact(child, depth + 1),
-      )
-      .join(",");
-    output += childrenHTML;
+    for (const child of children) {
+      // @ts-expect-error - this is mjs, ChildLike is not assignable to ChildEl
+      const childCode = DomToReact(child, depth + 1);
+      if (!childCode) continue;
+      const prefix = firstChildIsText
+        ? attributeEntries.length
+          ? " "
+          : ""
+        : "\n" + "  ".repeat(depth + 1);
+      childCodes.push(prefix + childCode);
+    }
   }
-  // text/comment nodes
-  if (nodeValue) {
-    output += `\`${nodeValue}\``;
+
+  if (childCodes.length) {
+    output += "," + childCodes.join(",");
+    output += !firstChildIsText ? "\n" + "  ".repeat(depth + 1) + ")" : ")";
+  } else {
+    output += ")";
   }
-  // Adjust newline for closing bracket
-  output += isText
-    ? ""
-    : children?.length && !firstChildIsText
-      ? "\n" + "  ".repeat(depth + 1) + ")"
-      : ")";
 
   return output;
 };
@@ -149,9 +167,10 @@ const DomToReact = (input, depth = 0) => {
  */
 export const htmlToReact = (input) => {
   const doc = htmlToDOM(input);
-  if (!doc?.children.length) return { code: "", attributes: {} };
-  const { tagName, nodeName, attributes, children } = doc.children[0];
-  // @ts-expect-error - this is mjs
+  const rootNode = findRoot(doc);
+  if (!rootNode) return { code: "", attributes: {} };
+  const { tagName, nodeName, attributes, children } = rootNode;
+  // @ts-expect-error - this is mjs, the domparser node types are looser than ChildEl
   const code = DomToReact({ tagName, nodeName, attributes, children });
 
   return { code, attributes };

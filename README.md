@@ -5,11 +5,11 @@
 [![NPM Version](https://img.shields.io/npm/v/vite-react-svg.svg)](https://www.npmjs.com/package/vite-react-svg)
 
 A Vite plugin that transforms SVG files into **React 19** components using the [DOMParser](https://github.com/thednp/domparser).
-Why this one? It's up to 3–8x faster than SVGR-powered plugins. Check the [SolidJS](https://github.com/thednp/vite-solid-svg) version for more info.
+Why this one? It's around 10x faster than SVGR-powered plugins. Check the [SolidJS](https://github.com/thednp/vite-solid-svg) version for more info.
 
 ## Performance
 
-This plugin significantly outperforms alternatives in terms of speed and consistency. You can boost the render speed of your SVG components by up to 3 times.
+This plugin significantly outperforms alternatives in terms of speed and consistency, transforming each SVG several times faster.
 
 <!-- BENCH:START -->
 
@@ -17,20 +17,20 @@ Performance Benchmark (100 iterations x 5 samples, `pnpm bench`):
 
 | Plugin           | Time (ms) | Output Size (bytes) |
 | ---------------- | --------: | ------------------: |
-| vite-react-svg   | **16.32** |             **777** |
-| vite-plugin-svgr |    158.31 |                 958 |
+| vite-react-svg   | **13.61** |             **777** |
+| vite-plugin-svgr |    169.69 |                 958 |
 
-Relative Performance: **vite-react-svg** is ~10x faster on this machine!
+Relative Performance: **vite-react-svg** is ~12x faster on this machine!
 
 Visual Performance Comparison:
 
 ```
 Processing Time (ms) - Lower is better
-vite-react-svg  │██ 16ms
-vite-plugin-svgr│████████████████████ 158ms
+vite-react-svg  │██ 14ms
+vite-plugin-svgr│████████████████████ 170ms
 ```
 
-**vite-react-svg** is 10x faster than **vite-plugin-svgr**. Last Bench: Dec 7, 2026.
+**vite-react-svg** is 12x faster than **vite-plugin-svgr**. Last Bench: Dec 10, 2026.
 
 <!-- BENCH:END -->
 
@@ -144,8 +144,28 @@ const app = () => {
 
 - All properties present in the markup of your SVG files will be used as default values;
 - The `viewBox` and `xmlns` properties are somewhat required in order for the SVG to be rendered properly;
-- The plugin will also resolve SVG files from the `/public` folder or any valid `viteConfig.publicDir` option;
+- The plugin reads SVG files from disk first; root-absolute ids (e.g. `/icon.svg?react`) that don't exist on disk fall back to the `/public` folder or any valid `viteConfig.publicDir` option;
 - Inline `style="..."` attributes in the SVG source are compiled to React style objects (React 19 requires `style` to be an object).
+
+### SVG parsing
+
+Parsing is backed by [`@thednp/domparser`](https://github.com/thednp/domparser)
+through a small adapter (`src/svgParser.mjs`) that enables entity decoding and
+normalizes the tree: XML entities are decoded in attribute values and text,
+comments, doctypes and processing instructions are ignored (the first element
+is always the component root), CDATA sections are kept as literal text, and
+`script`/`style` content is raw text.
+
+**Known limitation** - The upstream parser lists the SVG shape elements
+(`path`, `circle`, `use`, …) as self-closing, so the children of a shape
+element (e.g. a `<title>` inside a `<path>`) are rendered as siblings instead
+of children. Elements written self-closed (`<path … />`), which is the norm
+for icons, are unaffected.
+
+**Note on security** - The plugin does not sanitize the markup: a `<script>`
+element or a `javascript:` URL in an SVG file is compiled into the component
+as is and will behave like native markup once rendered. Only transform SVG
+files you trust, never untrusted uploads.
 
 ## Development
 

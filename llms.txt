@@ -2,7 +2,7 @@
 
 > Vite plugin that transforms `*.svg?react` imports into React 19 components. Fast SVG parsing via `@thednp/domparser`, codegen to `createElement()` calls, then run through Vite's `transformWithOxc` as plain JS (`lang: "js"`, Vite 8+ / rolldown). ESM only.
 
-- Package: `vite-react-svg` v0.2.0
+- Package: `vite-react-svg` v0.2.1
 - Repo: https://github.com/thednp/vite-react-svg
 - License: MIT
 - Runtime deps: `vite` (catalog), `@thednp/domparser`
@@ -59,7 +59,7 @@ reactSVG({
 })
 ```
 
-- Plugin: `{ name: "react-svg", enforce: "pre" }`. `load(id)` handles filtered IDs, strips `?query/#hash` (`/[?#].*$/s`), resolves `/abs.svg?react` against `viteConfig.publicDir`, and returns `{ code, map }` with sourcemap.
+- Plugin: `{ name: "react-svg", enforce: "pre" }`. `load(id)` handles filtered IDs, strips `?query/#hash` (`/[?#].*$/s`), reads the file from disk first (root-absolute ids that don't exist on disk fall back to `viteConfig.publicDir`), and returns `{ code, map }` with sourcemap.
 - Generated module shape:
 
 ```js
@@ -76,30 +76,33 @@ export default function SVGComponent(props = {}) {
 
 ## Helpers (shipped, covered by tests)
 
-- `htmlToReact(input: string): { code: string; attributes: Record<...> }` — SVG string → `createElement(...)` code string. Empty/invalid input → `{ code: "", attributes: {} }`; non-string throws `TypeError("input must be a string")`.
+The helpers below are exported from the package root (`vite-react-svg`), matching `src/types.d.ts`.
+
+- `htmlToReact(input: string): { code: string; attributes: Record<...> }` — SVG string → `createElement(...)` code string. Empty input → `{ code: "", attributes: {} }`; non-string throws `TypeError("input must be a string")`.
 - `DomToReact(node, depth?)` — DOM node → code string.
-- `htmlToDOM(input)` — string → parsed root via `@thednp/domparser`.
+- `htmlToDOM(input)` — string → parsed root via the `src/svgParser.mjs` adapter over `@thednp/domparser` (entities decoded, CDATA recovered, processing instructions flattened).
+- `parseSvg(input)` — string → full parse result (`{ root, tags, components }`) via the same adapter.
 - `styleToObject(style)` — inline style string → React style object literal (`{a: "b", "--v": "x"}`).
 - `reactAttr(attr)` — `class`→`className`, `for`→`htmlFor`, `xmlns:xlink`/`xlink:*`→camelCase, `data-*`/`aria-*` passthrough, hyphenated → camelCase.
 - `quoteText(key)` — quotes non-identifier keys (`/^[a-zA-Z_$][a-zA-Z0-9_$]*$/`, single-char allowed).
 
 ## Performance
 
-`pnpm bench` (`vpx demo/benchmark.ts`) — 100 iterations × 5 samples vs `vite-plugin-svgr`: ~23ms vs ~174ms (**~8x faster**), 777 vs 958 bytes output on Node 26 / Vite+ 8.4. Numbers vary by machine. `pnpm bench:readme` (`--readme`) also regenerates the `<!-- BENCH:START/END -->` block in `README.md` (table, speed claim, visual bars, last bench date; Notes/Key Advantages below it stay manual).
+`pnpm bench` (`vpx demo/benchmark.ts`) — 100 iterations × 5 samples vs `vite-plugin-svgr`: ~14ms vs ~170ms (**~12x faster**), 777 vs 958 bytes output on Node 26 / Vite+ 8.4. Numbers vary by machine. `pnpm bench:readme` (`--readme`) also regenerates the `<!-- BENCH:START/END -->` block in `README.md` (table, speed claim, visual bars, last bench date; Notes/Key Advantages below it stay manual).
 
 ## Dev toolchain
 
 - Vite+ (`vp`): `vp install`, `vp check` (fmt+lint+types), `vp test`, `vp dev demo` (demo on port 4000 via `demo/vite.config.ts`), `vpx demo/benchmark.ts`. Root `vite.config.ts` holds test/coverage config only; no Deno tooling.
 - Workspace: `pnpm-workspace.yaml` with `packages: [".", "demo"]` and the Vite+ catalog (`vite`, `vitest`, `vite-plus`, …). Demo deps live in `demo/package.json`.
-- Tests: `tests/index.test.ts` (19 tests, 100% coverage of `src/`), fixtures in `tests/fixtures/`, `vite` mocked. CI: `.github/workflows/ci.yml` (setup-vp → `vp check` + `vp test`), `codeql.yml`, `publish.yml` (trusted publishing).
+- Tests: `tests/index.test.ts` (27 tests, 100% coverage of `src/`), fixtures in `tests/fixtures/`, `vite` mocked. CI: `.github/workflows/ci.yml` (setup-vp → `vp check` + `vp test`), `codeql.yml`, `publish.yml` (trusted publishing).
 
 ## Notes / caveats
 
 - Query suffix required: `import Icon from "./x.svg?react"`. Custom `include` filters need matching `declare module` updates.
 - Keep `viewBox` + `xmlns` in SVG source for correct rendering.
-- SVGs in `public/` (or custom `publicDir`) are resolved.
+- SVGs in `public/` (or custom `publicDir`) are resolved as a fallback for root-absolute ids missing on disk.
 - ESM only (`"type": "module"`).
-- 0.2.0 removed the deprecated `esbuildOptions` (Vite ≤7 path uses a fixed `{ loader: "jsx", sourcemap: true }`); `vite` moved to `dependencies`, peer range narrowed to `^8.0.0`.
+- 0.2.0 removed the deprecated `esbuildOptions` and the Vite ≤7 `transformWithEsbuild` path (oxc only); `vite` moved to `dependencies`, peer range narrowed to `^8.0.0`.
 
 ## Links
 

@@ -40,11 +40,14 @@ export const DomToReact: (input: ChildEl, depth?: number) => string;
 export const htmlToReact: (input?: string) => ReactCode;
 
 /** Converts HTML to DOMLike */
-export const htmlToDOM: (input?: string, options?: Partial<ParserOptions>) => ParseResult["root"];
+export const htmlToDOM: (input?: string) => ParseResult["root"];
+
+/** Parses an SVG document into a DOM like tree (entities decoded). */
+export const parseSvg: (input: string) => ParseResult;
 
 /**
  * Returns a quoted string if the key is a valid identifier,
- * otherwise returns the original key.
+ * otherwise returns it JSON escaped.
  */
 export const quoteText: (key: string) => string;
 

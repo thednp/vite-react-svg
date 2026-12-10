@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.2.1] - 2026-12-10
+
+### Added
+
+- `parseSvg` (from `src/svgParser.mjs`) is now exported from the package root alongside the converter helpers (`htmlToReact`, `htmlToDOM`, `DomToReact`, `quoteText`, `styleToObject`), matching the shipped types.
+
+### Changed
+
+- Parsing now goes through `src/svgParser.mjs`, a thin adapter over `@thednp/domparser` (^0.3.2) with `decodeEntities: true`: XML entities are decoded in attribute values and text, CDATA sections are recovered as literal text, and processing instructions are flattened to leaf nodes. Known upstream limitation: SVG shape elements are treated as self-closing, so children of a shape element become siblings.
+- Updated dependencies: `@thednp/domparser` `^0.2.1` → `^0.3.2`.
+
+### Fixed
+
+- Fixed invalid JavaScript generated for text nodes containing backticks, `${` or backslashes (text was interpolated into a template literal raw; it is now a JSON string literal) and for attribute values or keys containing quotes (`reactValue` and `quoteText` now JSON escape).
+- Fixed comments and processing instructions generating `createElement("undefined", …)`; they are now skipped, and a nested processing instruction no longer swallows its following siblings.
+- Fixed the component root when an XML declaration or leading text precedes the root element.
+- Fixed a falsy non-string input (e.g. `0`, `false`) returning an empty result instead of throwing a `TypeError`.
+- Fixed root-absolute ids pointing outside the working directory being resolved against `publicDir` (this broke the demo build on fixture imports); files are now read from disk first, with `publicDir` only as a fallback.
+- The converter helpers declared in `src/types.d.ts` are now re-exported from the package entry point, matching the shipped types.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -36,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Removed `esbuildOptions` (breaking)**: the option is gone from `VitePluginSvgReactOptions` and is no longer forwarded to the transformer. Only `oxcOptions` remains, passed to `transformWithOxc`. The Vite ≤7 compatibility path still selects `transformWithEsbuild` with a fixed `{ loader: "jsx", sourcemap: true }` shape — it can no longer be configured.
+- **Removed `esbuildOptions` (breaking)**: the option is gone from `VitePluginSvgReactOptions` and is no longer forwarded to the transformer. Only `oxcOptions` remains, passed to `transformWithOxc`; the Vite ≤7 `transformWithEsbuild` path was removed entirely.
 - Dropped the `@rollup/pluginutils` dependency, `@vitest/browser` devDependency, and removed `vitest.config.ts` (its responsibilities live in root `vite.config.ts`).
 - Removed Deno-based scripts and the `.npmignore` file (npm uses `package.json#files`).
 
@@ -190,7 +212,8 @@ reactSVG({
 
 - Initial commit — project scaffold, `package.json`, `README.md`, `LICENSE` (MIT).
 
-[Unreleased]: https://github.com/thednp/vite-react-svg/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/thednp/vite-react-svg/compare/0.2.1...HEAD
+[0.2.1]: https://github.com/thednp/vite-react-svg/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/thednp/vite-react-svg/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/thednp/vite-react-svg/compare/0.0.12...0.1.0
 [0.0.12]: https://github.com/thednp/vite-react-svg/compare/0.0.11...0.0.12

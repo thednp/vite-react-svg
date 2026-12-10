@@ -1,6 +1,6 @@
 {
   "name": "vite-react-svg",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Vite plugin to transform SVGs into React components",
   "keywords": [
     "plugin",
@@ -54,7 +54,7 @@
     "prepare": "vp config"
   },
   "dependencies": {
-    "@thednp/domparser": "^0.2.1",
+    "@thednp/domparser": "^0.3.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vite": "catalog:"
